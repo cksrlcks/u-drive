@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { clearToken, connectionFor, InsecureServerError, isPersistent, loadSession, saveSession } from "./session";
+import {
+  clearToken,
+  connectionFor,
+  InsecureServerError,
+  isPersistent,
+  loadRecentServers,
+  loadSession,
+  recordRecentServer,
+  sameServer,
+  saveSession,
+} from "./session";
 
 function memStorage(): Storage {
   const m = new Map<string, string>();
@@ -86,5 +96,34 @@ describe("session persistence modes", () => {
     expect(isPersistent(stores)).toBe(false);
     saveSession(s, { persistent: true }, stores);
     expect(isPersistent(stores)).toBe(true);
+  });
+});
+
+describe("recentServers", () => {
+  it("returns [] for missing or broken data", () => {
+    const l = memStorage();
+    expect(loadRecentServers(l)).toEqual([]);
+    l.setItem("seadrive.recentServers", "{not json");
+    expect(loadRecentServers(l)).toEqual([]);
+    l.setItem("seadrive.recentServers", JSON.stringify({ a: 1 }));
+    expect(loadRecentServers(l)).toEqual([]);
+    l.setItem("seadrive.recentServers", JSON.stringify([{ baseUrl: 3 }, { baseUrl: "https://a.com", username: null }]));
+    expect(loadRecentServers(l)).toEqual([{ baseUrl: "https://a.com", username: null }]);
+  });
+
+  it("puts the newest first, dedupes by address and keeps 5", () => {
+    const l = memStorage();
+    for (const h of ["a", "b", "c", "d", "e", "f"]) recordRecentServer({ baseUrl: `https://${h}.com`, username: h }, l);
+    expect(loadRecentServers(l).map((s) => s.baseUrl)).toEqual(["https://f.com", "https://e.com", "https://d.com", "https://c.com", "https://b.com"]);
+    recordRecentServer({ baseUrl: "https://C.com/", username: "c2" }, l);
+    expect(loadRecentServers(l)[0]).toEqual({ baseUrl: "https://C.com/", username: "c2" });
+    expect(loadRecentServers(l).filter((s) => sameServer(s.baseUrl, "https://c.com"))).toHaveLength(1);
+  });
+
+  it("keeps the known username when the new record has none", () => {
+    const l = memStorage();
+    recordRecentServer({ baseUrl: "https://a.com", username: "kim" }, l);
+    recordRecentServer({ baseUrl: "https://a.com", username: null }, l);
+    expect(loadRecentServers(l)[0]).toEqual({ baseUrl: "https://a.com", username: "kim" });
   });
 });

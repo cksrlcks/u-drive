@@ -92,3 +92,39 @@ export function loadPrefs(local: Storage = localStorage): LoginPrefs {
 export function savePrefs(p: LoginPrefs, local: Storage = localStorage): void {
   local.setItem(PREFS_KEY, JSON.stringify(p));
 }
+
+/** 로그인에 성공했던 서버. 비밀번호·토큰은 저장하지 않는다 */
+export interface RecentServer {
+  baseUrl: string;
+  username: string | null;
+}
+const RECENT_KEY = "seadrive.recentServers";
+const RECENT_MAX = 5;
+
+/** 서버 주소 비교: 대소문자와 끝의 / 는 무시 */
+export function sameServer(a: string, b: string): boolean {
+  const norm = (u: string) => u.trim().replace(/\/+$/, "").toLowerCase();
+  return norm(a) === norm(b);
+}
+
+/** 최근 서버(최신순). 값이 없거나 깨졌으면 [] */
+export function loadRecentServers(local: Storage = localStorage): RecentServer[] {
+  try {
+    const list: unknown = JSON.parse(local.getItem(RECENT_KEY) ?? "[]");
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((s): s is { baseUrl: string; username?: unknown } => typeof s?.baseUrl === "string")
+      .map((s) => ({ baseUrl: s.baseUrl, username: typeof s.username === "string" ? s.username : null }));
+  } catch {
+    return [];
+  }
+}
+
+/** 맨 앞에 기록한다. 같은 서버는 하나만 남기고(주소는 마지막으로 쓴 그대로), 아이디를 모르면 전에 알던 걸 유지, 최대 5개 */
+export function recordRecentServer(entry: RecentServer, local: Storage = localStorage): void {
+  const all = loadRecentServers(local);
+  const rest = all.filter((s) => !sameServer(s.baseUrl, entry.baseUrl));
+  const prev = all.find((s) => sameServer(s.baseUrl, entry.baseUrl));
+  const next = [{ baseUrl: entry.baseUrl, username: entry.username ?? prev?.username ?? null }, ...rest].slice(0, RECENT_MAX);
+  local.setItem(RECENT_KEY, JSON.stringify(next));
+}
