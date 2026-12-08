@@ -1,11 +1,11 @@
 import { IconChevronDown, IconChevronUp } from "@tabler/icons-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CloudMark } from "@/components/ui/cloud-mark";
 import { Input } from "@/components/ui/input";
 import { useSession } from "@/storage/StorageContext";
-import { connectionFor, loadPrefs, savePrefs } from "@/storage/session";
+import { connectionFor, loadPrefs, loadRecentServers, recordRecentServer, sameServer, savePrefs, type RecentServer } from "@/storage/session";
 import { isMac, isTauri, showWindowControls } from "@/features/shell/platform";
 import { checkForUpdate } from "@/features/shell/updater";
 import { UpdateNotice } from "@/features/shell/UpdateNotice";
@@ -25,6 +25,8 @@ export function LoginScreen() {
   const [otpRequired, setOtpRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [recent] = useState(() => loadRecentServers());
+  const passwordRef = useRef<HTMLInputElement>(null);
   // 로그인이 풀려 있어도 새 버전을 받을 수 있게 여기서도 한 번 조용히 확인한다
   useEffect(() => void checkForUpdate(), []);
 
@@ -34,7 +36,14 @@ export function LoginScreen() {
     setError(null);
     try {
       savePrefs({ username: autoLogin ? username : null, autoLogin });
-      await login(connectionFor(baseUrl), username, password, otp || undefined, { persistent: autoLogin });
+      const conn = connectionFor(baseUrl);
+      await login(conn, username, password, otp || undefined, { persistent: autoLogin });
+      // 기록 실패(저장 공간 부족 등)가 성공한 로그인을 오류로 보이게 하면 안 된다
+      try {
+        recordRecentServer({ baseUrl: conn.baseUrl, username: autoLogin ? username : null });
+      } catch {
+        /* 무시 */
+      }
     } catch (err) {
       const info = loginErrorMessage(err);
       setError(info.message);
@@ -45,6 +54,15 @@ export function LoginScreen() {
   }
 
   const host = baseUrl.replace(/^https?:\/\//, "");
+  // 지금 입력칸에 있는 서버는 빼고 보여준다
+  const otherServers = recent.filter((s) => !sameServer(s.baseUrl, baseUrl));
+
+  function pickServer(s: RecentServer) {
+    setBaseUrl(s.baseUrl);
+    if (s.username) setUsername(s.username);
+    setError(null);
+    passwordRef.current?.focus();
+  }
 
   const drag = isTauri() ? { "data-tauri-drag-region": true } : {};
   return (
@@ -68,7 +86,7 @@ export function LoginScreen() {
         </label>
         <label className="flex flex-col gap-1.5">
           <span className="text-xs font-medium">비밀번호</span>
-          <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" className="h-9" required autoFocus={!!prefs.username} />
+          <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" className="h-9" required autoFocus={!!prefs.username} ref={passwordRef} />
         </label>
         {otpRequired && (
           <label className="flex flex-col gap-1.5">
@@ -99,6 +117,16 @@ export function LoginScreen() {
             </span>
           </button>
           {showServer && <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://..." className="h-8 md:text-xs" required />}
+          {showServer && otherServers.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {otherServers.map((s) => (
+                <Button key={s.baseUrl} type="button" variant="secondary" size="xs" title={s.baseUrl} onClick={() => pickServer(s)} className="max-w-full">
+                  {/* 버튼은 flex 라 글자 줄임은 안쪽 span 에서 한다 */}
+                  <span className="truncate">{s.baseUrl.replace(/^https?:\/\//, "")}</span>
+                </Button>
+              ))}
+            </div>
+          )}
         </div>
       </form>
       <VersionCheck />
