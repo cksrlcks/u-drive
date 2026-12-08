@@ -101,9 +101,12 @@ export interface RecentServer {
 const RECENT_KEY = "seadrive.recentServers";
 const RECENT_MAX = 5;
 
-/** 서버 주소 비교: 대소문자와 끝의 / 는 무시 */
+/** 서버 주소 비교: 대소문자와 끝의 / 는 무시, 스킴이 없으면 https:// 로 본다 */
 export function sameServer(a: string, b: string): boolean {
-  const norm = (u: string) => u.trim().replace(/\/+$/, "").toLowerCase();
+  const norm = (u: string) => {
+    const t = u.trim().replace(/\/+$/, "").toLowerCase();
+    return /^[a-z][a-z0-9+.-]*:\/\//.test(t) ? t : `https://${t}`;
+  };
   return norm(a) === norm(b);
 }
 

@@ -41,8 +41,8 @@ export function LoginScreen() {
       // 기록 실패(저장 공간 부족 등)가 성공한 로그인을 오류로 보이게 하면 안 된다
       try {
         recordRecentServer({ baseUrl: conn.baseUrl, username: autoLogin ? username : null });
-      } catch {
-        /* 무시 */
+      } catch (recordErr) {
+        console.warn("최근 서버 기록 실패", recordErr);
       }
     } catch (err) {
       const info = loginErrorMessage(err);
@@ -61,6 +61,9 @@ export function LoginScreen() {
     setBaseUrl(s.baseUrl);
     if (s.username) setUsername(s.username);
     setError(null);
+    // 서버를 바꾸면 2단계 인증도 처음부터
+    setOtp("");
+    setOtpRequired(false);
     passwordRef.current?.focus();
   }
 
@@ -109,8 +112,8 @@ export function LoginScreen() {
         </Button>
 
         <div className="flex flex-col gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
-          <button type="button" onClick={() => setShowServer((v) => !v)} className="flex w-full items-center justify-between rounded py-0.5 hover:text-foreground">
-            <span>서버</span>
+          <button type="button" onClick={() => setShowServer((v) => !v)} className="flex w-full items-center justify-between gap-2 rounded py-0.5 hover:text-foreground">
+            <span className="shrink-0">서버</span>
             <span className="flex min-w-0 items-center gap-1">
               <span className="truncate text-foreground">{host}</span>
               {showServer ? <IconChevronUp className="size-3.5 shrink-0" /> : <IconChevronDown className="size-3.5 shrink-0" />}

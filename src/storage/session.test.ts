@@ -120,6 +120,13 @@ describe("recentServers", () => {
     expect(loadRecentServers(l).filter((s) => sameServer(s.baseUrl, "https://c.com"))).toHaveLength(1);
   });
 
+  it("sameServer treats a scheme-less address as https and ignores case and trailing slash", () => {
+    expect(sameServer("drive.b.com", "https://drive.b.com/")).toBe(true);
+    expect(sameServer("HTTPS://A.com/", "a.com")).toBe(true);
+    expect(sameServer("http://a.com", "https://a.com")).toBe(false);
+    expect(sameServer("a.com", "b.com")).toBe(false);
+  });
+
   it("keeps the known username when the new record has none", () => {
     const l = memStorage();
     recordRecentServer({ baseUrl: "https://a.com", username: "kim" }, l);
