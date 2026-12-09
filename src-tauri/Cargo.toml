@@ -52,8 +52,10 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 libc = "0.2"
 # Finder와 같은 파일/폴더 아이콘 추출용 (NSWorkspace)
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSData", "NSDictionary", "NSGeometry", "NSString"] }
-objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphics", "NSGraphicsContext", "objc2-uniform-type-identifiers"] }
+# 창 밖으로 끌어 받기(파일 약속): NSURL·NSError·NSOperation·NSArray, block2(completion handler 보관)
+objc2-foundation = { version = "0.3", features = ["NSData", "NSDictionary", "NSGeometry", "NSString", "NSURL", "NSError", "NSOperation", "NSArray", "FoundationErrors", "block2"] }
+objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphics", "NSGraphicsContext", "objc2-uniform-type-identifiers", "NSFilePromiseProvider", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSView", "NSResponder", "NSEvent", "NSApplication", "NSWindow", "NSPasteboard", "block2"] }
+block2 = "0.6"
 objc2-uniform-type-identifiers = { version = "0.3", features = ["UTType", "UTCoreTypes"] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
