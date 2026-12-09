@@ -92,8 +92,9 @@ define_class!(
 
     unsafe impl NSDraggingSource for Source {
         #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))]
-        fn mask(&self, _session: &NSDraggingSession, _context: NSDraggingContext) -> NSDragOperation {
-            NSDragOperation::Copy
+        fn mask(&self, _session: &NSDraggingSession, context: NSDraggingContext) -> NSDragOperation {
+            // 앱 창 위로는 놓을 수 없게: WKWebView가 약속을 받으면 JS 플래그가 꺼진 뒤 DropZone에 들어가 다시 올라간다
+            if context == NSDraggingContext::WithinApplication { NSDragOperation::None } else { NSDragOperation::Copy }
         }
 
         #[unsafe(method(draggingSession:endedAtPoint:operation:))]
