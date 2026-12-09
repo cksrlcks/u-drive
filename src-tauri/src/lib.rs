@@ -1,4 +1,5 @@
 pub mod mcp;
+mod backupfs;
 mod dragout;
 mod localfs;
 mod nearby;
@@ -41,6 +42,15 @@ fn free_path(dir: String, name: String) -> String {
         n += 1;
     }
     path.to_string_lossy().into_owned()
+}
+
+/// 트레이 아이콘에 마우스를 올리면 보이는 문구(백업 상태 표시)
+#[tauri::command]
+fn set_tray_tooltip(app: AppHandle, text: String) -> Result<(), String> {
+    match app.tray_by_id("main") {
+        Some(tray) => tray.set_tooltip(Some(text)).map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
 }
 
 /// 앱 로그 폴더(윈도우 %LOCALAPPDATA%\<id>\logs, 맥 ~/Library/Logs/<id>)의 drive.log
@@ -309,7 +319,7 @@ pub fn run() {
                     &item("quit", "종료")?,
                 ],
             )?;
-            TrayIconBuilder::new()
+            TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().unwrap().clone())
                 // macOS 메뉴 막대는 흑백 템플릿 아이콘이 관례. 알파(구름 모양)만 써서 다크/라이트에 맞춰 그려진다
                 .icon_as_template(cfg!(target_os = "macos"))
@@ -356,7 +366,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![greet, file_icon, quit, device_name, tls_probe::tls_probe, set_prefs, free_path, append_log, open_log_dir, mcp::mcp_ready, mcp::mcp_respond, localfs::read_local_file, localfs::recent_files, localfs::real_path, localfs::write_local_file, localfs::list_upload_files, localfs::read_local_range, nearby::nearby_start, nearby::nearby_stop, nearby::nearby_peers, nearby::nearby_offers, nearby::nearby_send, nearby::nearby_answer, nearby::nearby_cancel, nearby::nearby_cleanup, nearby::nearby_open_settings, syncfs::sync_scan, syncfs::sync_watch, syncfs::sync_unwatch, syncfs::sync_state_read, syncfs::sync_state_write, syncfs::sync_state_delete, dragout::start_drag_out, dragout::drag_out_url, dragout::drag_out_promise_done])
+        .invoke_handler(tauri::generate_handler![greet, file_icon, quit, device_name, tls_probe::tls_probe, set_prefs, free_path, append_log, open_log_dir, mcp::mcp_ready, mcp::mcp_respond, localfs::read_local_file, localfs::recent_files, localfs::real_path, localfs::write_local_file, localfs::list_upload_files, localfs::read_local_range, nearby::nearby_start, nearby::nearby_stop, nearby::nearby_peers, nearby::nearby_offers, nearby::nearby_send, nearby::nearby_answer, nearby::nearby_cancel, nearby::nearby_cleanup, nearby::nearby_open_settings, syncfs::sync_scan, syncfs::sync_watch, syncfs::sync_unwatch, syncfs::sync_state_read, syncfs::sync_state_write, syncfs::sync_state_delete, dragout::start_drag_out, dragout::drag_out_url, dragout::drag_out_promise_done, set_tray_tooltip, backupfs::backup_prepare, backupfs::backup_move, backupfs::backup_read, backupfs::backup_write, backupfs::backup_list, backupfs::backup_prune])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {
