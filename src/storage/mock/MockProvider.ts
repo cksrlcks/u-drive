@@ -1,4 +1,4 @@
-import type { Account, Entry, Library, StorageProvider, TrashEntry, UploadTask } from "../StorageProvider";
+import type { Account, BackupSource, Entry, Library, StorageProvider, TrashEntry, UploadTask } from "../StorageProvider";
 import { StorageError } from "../StorageProvider";
 import { baseName, joinPath, parentPath } from "../path";
 
@@ -15,6 +15,16 @@ export class MockProvider implements StorageProvider {
   private trash = new Map<string, TrashEntry[]>();
   /** 내용이 바뀔 때마다 증가. headCommitId 흉내 */
   private rev = 0;
+
+  /** 화면 확인용: 관리자이고 자기 저장소가 서버 전체인 척 */
+  backupSource(): BackupSource {
+    return {
+      isAdmin: async () => true,
+      listAllLibraries: async () => this.libs.map((l) => ({ id: l.id, name: l.name, owner: "me@mock", encrypted: l.encrypted })),
+      listDir: async (libId, path) => (await this.listDir(libId, path)).map((e) => ({ name: e.name, type: e.type, mtime: String(e.mtime) })),
+      downloadUrl: (libId, path) => this.downloadUrl(libId, path),
+    };
+  }
 
   constructor(initialToken: string | null) {
     this.token = initialToken;

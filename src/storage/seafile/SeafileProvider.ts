@@ -2,6 +2,7 @@ import { StorageError, type Account, type Entry, type Library, type StorageProvi
 import { joinPath } from "../path";
 import type { DeviceInfo } from "../device";
 import { SeafileApi } from "./api";
+import { SeafileBackupSource } from "./backup";
 import { CHUNK_SIZE, chunkRanges } from "../chunk";
 import { sliceOf } from "../localFile";
 import { clearInterrupted, isInterrupted, markInterrupted } from "./resumeRegistry";
@@ -46,6 +47,10 @@ export class SeafileProvider implements StorageProvider {
 
   isLoggedIn(): boolean {
     return this._token !== null;
+  }
+
+  backupSource(): SeafileBackupSource {
+    return new SeafileBackupSource(this.api);
   }
 
   async getAccount(): Promise<Account> {

@@ -81,7 +81,35 @@ export interface Connection {
   baseUrl: string;
 }
 
+/** 백업: 서버 전체 라이브러리(관리자 권한) */
+export interface BackupLibrary {
+  id: string;
+  name: string;
+  /** 백업 폴더 이름용 소유자: 연락처 이메일 > 이메일, 그룹 소유면 그룹 이름 */
+  owner: string;
+  encrypted: boolean;
+}
+
+export interface BackupDirent {
+  name: string;
+  type: "file" | "dir";
+  /** 서버가 준 수정 시각 문자열 그대로. 바뀌었는지 비교하는 데만 쓴다 */
+  mtime: string;
+}
+
+/** 관리자가 남의 라이브러리까지 읽어 이 PC에 백업할 때 쓰는 서버 쪽 */
+export interface BackupSource {
+  isAdmin(): Promise<boolean>;
+  listAllLibraries(): Promise<BackupLibrary[]>;
+  listDir(libId: string, path: string): Promise<BackupDirent[]>;
+  /** 만료 있는 임시 URL */
+  downloadUrl(libId: string, path: string): Promise<string>;
+}
+
 export interface StorageProvider {
+  /** 서버 전체 백업을 지원하는 서버만. 없으면 설정에 백업 메뉴가 안 보인다 */
+  backupSource?(): BackupSource;
+
   /** 현재 인증 토큰. 세션 저장용. 로그인 전/로그아웃 후 null */
   readonly token: string | null;
   login(username: string, password: string, otp?: string, device?: DeviceInfo | null): Promise<void>;
