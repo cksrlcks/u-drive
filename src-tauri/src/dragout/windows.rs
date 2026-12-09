@@ -8,7 +8,7 @@ use std::ffi::c_void;
 use std::io::{ErrorKind, Read as _};
 use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use tauri::AppHandle;
 use windows::Win32::Foundation::{
@@ -27,20 +27,19 @@ use windows_core::{implement, Ref, BOOL, HRESULT};
 use super::descriptor::group_descriptor;
 use super::DragItem;
 
-/// DoDragDrop 안(놓기 전, 또는 비동기를 안 쓰는 대상이 놓기 처리 중)이면 true.
-/// 이때는 메인 이벤트 루프가 이 호출에 묶여 있어 JS에 받기 주소를 물어도 답이 오지 않는다 → 기다리지 않고 실패
-static IN_DRAG: AtomicBool = AtomicBool::new(false);
-
 /// 메인 스레드에서 부른다. 놓았으면 true
 pub fn drag(app: &AppHandle, items: Vec<DragItem>) -> Result<bool, String> {
     // tao는 창 dragDropEnabled일 때만 OLE를 초기화한다(이 앱은 끔). 이미 돼 있으면 S_FALSE. 앱이 끝날 때까지 쓰므로 해제하지 않는다
     unsafe { OleInitialize(None) }.map_err(|e| format!("OleInitialize: {e}"))?;
-    let obj: IDataObject = DataObj::new(app.clone(), items).into();
+    // 이 끌기의 DoDragDrop 안(놓기 전, 또는 비동기를 안 쓰는 대상이 놓기 처리 중)이면 true.
+    // 이때는 메인 이벤트 루프가 이 호출에 묶여(tao는 핸들러 실행 중 이벤트를 쌓아 둔다) JS에 받기 주소를 물어도 답이 오지 않는다 → 기다리지 않고 실패.
+    // 끌기마다 따로 둔다: 앞 끌기의 비동기 복사가 다음 끌기 때문에 실패하지 않게
+    let in_drag = Arc::new(AtomicBool::new(true));
+    let obj: IDataObject = DataObj::new(app.clone(), items, in_drag.clone()).into();
     let src: IDropSource = DropSrc.into();
     let mut effect = DROPEFFECT_NONE;
-    IN_DRAG.store(true, Relaxed);
     let hr = unsafe { DoDragDrop(&obj, &src, DROPEFFECT_COPY, &mut effect) };
-    IN_DRAG.store(false, Relaxed);
+    in_drag.store(false, Relaxed);
     Ok(hr == DRAGDROP_S_DROP && effect != DROPEFFECT_NONE)
 }
 
@@ -80,13 +79,14 @@ struct DataObj {
     stored: Mutex<Vec<(u16, Vec<u8>)>>,
     async_mode: AtomicBool,
     in_op: AtomicBool,
+    in_drag: Arc<AtomicBool>,
 }
 
 impl DataObj {
-    fn new(app: AppHandle, items: Vec<DragItem>) -> Self {
+    fn new(app: AppHandle, items: Vec<DragItem>, in_drag: Arc<AtomicBool>) -> Self {
         let (cf_descriptor, cf_contents) = unsafe { (RegisterClipboardFormatW(CFSTR_FILEDESCRIPTORW) as u16, RegisterClipboardFormatW(CFSTR_FILECONTENTS) as u16) };
         // async 기본 TRUE여야 탐색기가 백그라운드로 복사한다
-        DataObj { app, items, cf_descriptor, cf_contents, stored: Mutex::new(vec![]), async_mode: AtomicBool::new(true), in_op: AtomicBool::new(false) }
+        DataObj { app, items, cf_descriptor, cf_contents, stored: Mutex::new(vec![]), async_mode: AtomicBool::new(true), in_op: AtomicBool::new(false), in_drag }
     }
 
     fn get(&self, fe: &FORMATETC) -> windows_core::Result<STGMEDIUM> {
@@ -99,7 +99,7 @@ impl DataObj {
             if it.dir {
                 return Err(DV_E_FORMATETC.into());
             }
-            let s: IStream = Stream { app: self.app.clone(), path: it.path.clone(), size: it.size, body: Mutex::default() }.into();
+            let s: IStream = Stream { app: self.app.clone(), path: it.path.clone(), size: it.size, body: Mutex::default(), in_drag: self.in_drag.clone() }.into();
             return Ok(STGMEDIUM { tymed: TYMED_ISTREAM.0 as u32, u: STGMEDIUM_0 { pstm: ManuallyDrop::new(Some(s)) }, pUnkForRelease: ManuallyDrop::new(None) });
         }
         if hglobal && let Some((_, b)) = self.stored.lock().unwrap().iter().find(|(cf, _)| *cf == fe.cfFormat) {
@@ -171,7 +171,7 @@ impl IDataObjectAsyncCapability_Impl for DataObj_Impl {
     }
     fn StartOperation(&self, _: Ref<IBindCtx>) -> windows_core::Result<()> {
         // 비동기 복사 시작: 곧 DoDragDrop이 돌아오고 Read는 그 뒤에 오므로 JS에 물어도 된다
-        IN_DRAG.store(false, Relaxed);
+        self.in_drag.store(false, Relaxed);
         self.in_op.store(true, Relaxed);
         Ok(())
     }
@@ -223,6 +223,7 @@ struct Stream {
     path: String,
     size: u64,
     body: Mutex<Body>,
+    in_drag: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
@@ -237,7 +238,7 @@ impl Stream {
         let mut guard = self.body.lock().unwrap();
         let b = &mut *guard;
         if b.resp.is_none() {
-            if IN_DRAG.load(Relaxed) {
+            if self.in_drag.load(Relaxed) {
                 return Err("놓기 처리 중에는 받을 수 없습니다(비동기 복사를 하지 않는 대상)".into());
             }
             let url = super::request_url(&self.app, &self.path)?;
