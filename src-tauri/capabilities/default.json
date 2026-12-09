@@ -54,6 +54,8 @@
     "allow-sync-unwatch",
     "allow-sync-state-read",
     "allow-sync-state-write",
-    "allow-sync-state-delete"
+    "allow-sync-state-delete",
+    "allow-start-drag-out",
+    "allow-drag-out-url"
   ]
 }

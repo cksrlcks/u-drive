@@ -33,6 +33,8 @@ const COMMANDS: &[&str] = &[
     "sync_state_read",
     "sync_state_write",
     "sync_state_delete",
+    "start_drag_out",
+    "drag_out_url",
 ];
 
 fn main() {
