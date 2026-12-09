@@ -194,7 +194,7 @@ export function MainScreen() {
       ops.move.mutate(op, { onSuccess: () => setLastMove(op) });
       setSelected(new Set());
     },
-    readOnly,
+    { moveDisabled: readOnly },
   );
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
   const [creatingFolder, setCreatingFolder] = useState(false);
