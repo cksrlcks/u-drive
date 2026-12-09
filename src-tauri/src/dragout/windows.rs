@@ -22,7 +22,8 @@ use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, Global
 use windows::Win32::System::Ole::{DoDragDrop, IDropSource, IDropSource_Impl, OleInitialize, ReleaseStgMedium, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE};
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
-use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
+use windows::Win32::Foundation::POINT;
+use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetCursorPos, GetSystemMetrics, GetWindowThreadProcessId, WindowFromPoint, GA_ROOT, SM_SWAPBUTTON};
 use windows::Win32::UI::Shell::{IDataObjectAsyncCapability, IDataObjectAsyncCapability_Impl, SHCreateStdEnumFmtEtc, CFSTR_FILECONTENTS, CFSTR_FILEDESCRIPTORW};
 use windows_core::{implement, Ref, BOOL, HRESULT};
 
@@ -213,13 +214,32 @@ impl IDropSource_Impl for DropSrc_Impl {
         if fescapepressed.as_bool() {
             DRAGDROP_S_CANCEL
         } else if grfkeystate.0 & MK_LBUTTON.0 == 0 {
-            DRAGDROP_S_DROP
+            // 앱 창 위에 놓으면 취소: 가상 파일이 웹뷰에 떨어져 업로드로 번지지 않게(맥은 WithinApplication으로 막는다)
+            if over_own_window() { DRAGDROP_S_CANCEL } else { DRAGDROP_S_DROP }
         } else {
             S_OK
         }
     }
     fn GiveFeedback(&self, _: DROPEFFECT) -> HRESULT {
         DRAGDROP_S_USEDEFAULTCURSORS
+    }
+}
+
+/// 커서 아래 최상위 창이 이 프로세스(앱) 것인지
+fn over_own_window() -> bool {
+    unsafe {
+        let mut pt = POINT::default();
+        if GetCursorPos(&mut pt).is_err() {
+            return false;
+        }
+        let hwnd = WindowFromPoint(pt);
+        if hwnd.0.is_null() {
+            return false;
+        }
+        let root = GetAncestor(hwnd, GA_ROOT);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(if root.0.is_null() { hwnd } else { root }, Some(&mut pid));
+        pid == std::process::id()
     }
 }
 
