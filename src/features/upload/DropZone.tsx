@@ -1,6 +1,7 @@
 import { IconUpload } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { useDropzone } from "react-dropzone";
+import { isDragOutActive } from "@/features/dragout/dragOutState";
 import { isLinux, isTauri } from "@/features/shell/platform";
 import type { UploadTask } from "@/storage/StorageProvider";
 import { localTasks, pickFolder } from "./localUpload";
@@ -32,7 +33,8 @@ export function DropZone({ targetDir, children, onFiles, handle, disabled }: Pro
     noDrag: nativeDrop,
     disabled,
     useFsAccessApi: false,
-    onDrop: (files) => files.length && onFiles(toUploadTasks(files, targetDir)),
+    // 창 밖 끌기 중이면 앱 위에 도로 놓아도 업로드하지 않는다
+    onDrop: (files) => !isDragOutActive() && files.length && onFiles(toUploadTasks(files, targetDir)),
   });
 
   // 경로로 받은 파일·폴더 올리기. 구독을 매 렌더 다시 하지 않게 최신 값은 ref로

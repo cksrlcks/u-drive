@@ -44,6 +44,7 @@ import type { SyncLink } from "@/features/sync/type";
 import { UnsyncDialog } from "@/features/sync/UnsyncDialog";
 import { useEntryActions, type MoveOp } from "./useEntryActions";
 import { useDragMove } from "./useDragMove";
+import { useDragOut } from "@/features/dragout/useDragOut";
 import { MoveNotice } from "./MoveNotice";
 
 export function MainScreen() {
@@ -184,6 +185,8 @@ export function MainScreen() {
     ops.move.mutate(op);
   };
   const dirName = (path: string) => (path === "/" ? (lib?.name ?? "/") : baseName(path));
+  const [dragOutError, setDragOutError] = useState<string | null>(null);
+  const dragOut = useDragOut(loc.libId, setDragOutError);
   const dragMove = useDragMove(
     entries,
     selected,
@@ -194,7 +197,7 @@ export function MainScreen() {
       ops.move.mutate(op, { onSuccess: () => setLastMove(op) });
       setSelected(new Set());
     },
-    { moveDisabled: readOnly },
+    { moveDisabled: readOnly, onActivate: dragOut.onActivate, onLeaveWindow: dragOut.onLeaveWindow },
   );
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -433,6 +436,7 @@ export function MainScreen() {
           {libs.error && <ErrorBanner message="저장소 목록을 불러오지 못했습니다" onRetry={() => libs.refetch()} />}
           {renameLibrary.error && <ErrorBanner message={`저장소 이름을 바꾸지 못했습니다 (${(renameLibrary.error as Error).message})`} actionLabel="닫기" onRetry={() => renameLibrary.reset()} />}
           {dir.error && <ErrorBanner message="폴더를 불러오지 못했습니다" onRetry={() => dir.refetch()} />}
+          {dragOutError && <ErrorBanner message={dragOutError} actionLabel="닫기" onRetry={() => setDragOutError(null)} />}
           {ops.error && <ErrorBanner message={`${ops.error.message} (${ops.error.detail})`} actionLabel="닫기" onRetry={ops.error.reset} />}
 
           {page === "trash" && loc.libId ? (
