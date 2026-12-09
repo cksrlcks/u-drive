@@ -71,10 +71,21 @@ export function DropZone({ targetDir, children, onFiles, handle, disabled }: Pro
   );
 
   return (
-    <div {...getRootProps({ className: "relative flex min-h-0 flex-1 flex-col outline-none" })}>
+    <div
+      {...getRootProps({
+        className: "relative flex min-h-0 flex-1 flex-col outline-none",
+        // 창 밖 끌기 중 앱 위로 돌아오면 놓을 수 없는 커서로. stopPropagation 하면 react-dropzone이 dropEffect를 "copy"로 되돌리지 않는다
+        onDragOver: (e) => {
+          if (!isDragOutActive()) return;
+          e.preventDefault();
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = "none";
+        },
+      })}
+    >
       <input {...getInputProps()} />
       {children}
-      {(isDragActive || nativeOver) && (
+      {((isDragActive && !isDragOutActive()) || nativeOver) && (
         <div className="pointer-events-none absolute inset-1 z-10 flex flex-col items-center justify-center gap-2 rounded-md border-2 border-primary/70 bg-primary/5 text-sm">
           <IconUpload className="size-6 text-primary" />
           <span>
