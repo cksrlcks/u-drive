@@ -6,10 +6,11 @@ import { useStorage } from "@/storage/StorageContext";
 import type { Entry } from "@/storage/StorageProvider";
 import { setDragOutActive, isDragOutActive } from "./dragOutState";
 import { decodeDragPath, encodeDragPath } from "./dragPath";
-import { buildDragManifest, PathTooLongError, type DragItem } from "./manifest";
+import { buildDragManifest, PathTooLongError, UnsafeNameError, type DragItem } from "./manifest";
 import { promiseTargets } from "./promiseJobs";
 
 const TOO_LONG = "경로가 너무 긴 항목이 있어 창 밖으로 끌 수 없어요";
+const BAD_NAME = "이름이 올바르지 않은 항목이 있어 창 밖으로 끌 수 없어요";
 const msg = (e: unknown, fallback: string) => (e instanceof Error ? e.message : typeof e === "string" ? e : fallback);
 
 /** 끌기 하나의 저장소와 받을 목록 */
@@ -27,6 +28,8 @@ export function useDragOut(libId: string | null, onError: (message: string) => v
   // macOS 파일 약속 응답용: 가장 최근에 OS로 넘긴 끌기. Windows는 경로에 libId를 실어 보내므로 쓰지 않는다
   // ponytail: macOS는 한 번에 한 끌기만 — 앞 끌기의 약속 이벤트가 오기 전에 새 끌기를 OS로 넘기면 앞 것이 새 저장소·목록으로 풀린다. 필요하면 요청 번호별로 보관
   const pinned = useRef<Drag | null>(null);
+  // 겹치는 끌기 막기. 끌기 중 플래그(setDragOutActive)는 manifest가 끝난 뒤에야 켜서, 목록 조회가 멈춰도 업로드가 막히지 않는다
+  const busy = useRef(false);
   const latest = useRef({ storage, onError });
   useEffect(() => {
     latest.current = { storage, onError };
@@ -45,16 +48,18 @@ export function useDragOut(libId: string | null, onError: (message: string) => v
   const onLeaveWindow = useCallback(
     async () => {
       const cur = prepared.current;
-      if (!enabled || !cur || isDragOutActive()) return;
+      if (!enabled || !cur || busy.current || isDragOutActive()) return;
+      busy.current = true;
       pinned.current = cur;
-      setDragOutActive(true); // 놓은 뒤 앱 위로 돌아온 드롭이 업로드로 번지지 않게
       try {
         const items = await cur.manifest;
         const { invoke } = await import("@tauri-apps/api/core");
+        setDragOutActive(true); // 놓은 뒤 앱 위로 돌아온 드롭이 업로드로 번지지 않게
         await invoke<boolean>("start_drag_out", { items: items.map((i) => ({ ...i, path: encodeDragPath(cur.libId, i.path) })) });
       } catch (err) {
-        latest.current.onError(err instanceof PathTooLongError ? TOO_LONG : msg(err, "창 밖으로 끌지 못했습니다"));
+        latest.current.onError(err instanceof PathTooLongError ? TOO_LONG : err instanceof UnsafeNameError ? BAD_NAME : msg(err, "창 밖으로 끌지 못했습니다"));
       } finally {
+        busy.current = false;
         setDragOutActive(false);
       }
     },

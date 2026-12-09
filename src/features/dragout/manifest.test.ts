@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Entry } from "@/storage/StorageProvider";
-import { buildDragManifest, PathTooLongError, subtreeOf } from "./manifest";
+import { buildDragManifest, PathTooLongError, subtreeOf, UnsafeNameError } from "./manifest";
 
 const e = (path: string, type: "file" | "dir", size = 0): Entry => ({
   id: path,
@@ -38,5 +38,16 @@ describe("subtreeOf", () => {
   it("returns the item and its descendants only", async () => {
     const m = await buildDragManifest([e("/a", "dir"), e("/ab", "file")], listDir);
     expect(subtreeOf(m, "a").map((i) => i.rel)).toEqual(["a", "a/x.txt", "a/empty"]);
+  });
+});
+
+describe("buildDragManifest names", () => {
+  const named = (name: string, type: "file" | "dir" = "file"): Entry => ({ ...e("/x", type), name });
+  it.each(["..", ".", "", "a/b", "a\\b"])("rejects the name %j at the top level and in a child", async (name) => {
+    await expect(buildDragManifest([named(name)], listDir)).rejects.toBeInstanceOf(UnsafeNameError);
+    await expect(buildDragManifest([named("d", "dir")], async () => [named(name)])).rejects.toBeInstanceOf(UnsafeNameError);
+  });
+  it("accepts dots inside a name", async () => {
+    expect((await buildDragManifest([named("..a")], listDir)).map((i) => i.rel)).toEqual(["..a"]);
   });
 });
