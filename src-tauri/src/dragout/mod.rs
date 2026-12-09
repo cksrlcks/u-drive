@@ -41,14 +41,15 @@ pub struct DragOut {
 /// Windows는 놓은 뒤에도 탐색기가 백그라운드에서 받기를 계속한다
 #[tauri::command]
 pub async fn start_drag_out(app: AppHandle, items: Vec<DragItem>) -> Result<bool, String> {
-    if let Some(bad) = items.iter().find(|i| !descriptor::valid_rel(&i.rel)) {
-        return Err(format!("끌어 받을 수 없는 이름입니다: {}", bad.rel));
-    }
     if items.is_empty() {
         return Ok(false);
     }
     #[cfg(windows)]
     {
+        // 탐색기에 줄 이름 검사(`\`·`:`는 Windows에서만 문제라 여기서)
+        if let Some(bad) = items.iter().find(|i| !descriptor::valid_rel(&i.rel)) {
+            return Err(format!("끌어 받을 수 없는 이름입니다: {}", bad.rel));
+        }
         let (tx, mut rx) = tauri::async_runtime::channel(1);
         let handle = app.clone();
         app.run_on_main_thread(move || {
@@ -59,7 +60,7 @@ pub async fn start_drag_out(app: AppHandle, items: Vec<DragItem>) -> Result<bool
     }
     #[cfg(not(windows))]
     {
-        let _ = app;
+        let _ = (app, items);
         Ok(false)
     }
 }

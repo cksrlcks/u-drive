@@ -21,6 +21,8 @@ use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::{DoDragDrop, IDropSource, IDropSource_Impl, OleInitialize, ReleaseStgMedium, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE};
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
 use windows::Win32::UI::Shell::{IDataObjectAsyncCapability, IDataObjectAsyncCapability_Impl, SHCreateStdEnumFmtEtc, CFSTR_FILECONTENTS, CFSTR_FILEDESCRIPTORW};
 use windows_core::{implement, Ref, BOOL, HRESULT};
 
@@ -37,10 +39,26 @@ pub fn drag(app: &AppHandle, items: Vec<DragItem>) -> Result<bool, String> {
     let in_drag = Arc::new(AtomicBool::new(true));
     let obj: IDataObject = DataObj::new(app.clone(), items, in_drag.clone()).into();
     let src: IDropSource = DropSrc.into();
+    // 목록 준비가 늦었거나 앞 끌기 중에 쌓인 호출이면 버튼이 이미 떼어져 있다. 그대로 시작하면 첫 QueryContinueDrag가
+    // 곧바로 놓기가 되어 커서 아래 아무 데나 놓이므로 시작하지 않는다
+    if !primary_button_down() {
+        return Ok(false);
+    }
     let mut effect = DROPEFFECT_NONE;
     let hr = unsafe { DoDragDrop(&obj, &src, DROPEFFECT_COPY, &mut effect) };
     in_drag.store(false, Relaxed);
+    if hr.is_err() {
+        return Err(format!("DoDragDrop: {hr}"));
+    }
     Ok(hr == DRAGDROP_S_DROP && effect != DROPEFFECT_NONE)
+}
+
+/// 주 버튼(왼손잡이 설정이면 오른쪽)이 지금 눌려 있는지
+fn primary_button_down() -> bool {
+    unsafe {
+        let vk = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        GetAsyncKeyState(vk.0 as i32) < 0
+    }
 }
 
 fn formatetc(cf: u16, tymed: TYMED) -> FORMATETC {
@@ -293,7 +311,10 @@ impl IStream_Impl for Stream_Impl {
             STREAM_SEEK_CUR => b.pos as i64,
             _ => self.size as i64,
         };
-        let to = base + dlibmove;
+        // 넘침은 debug 빌드에서 panic → COM 콜백 안이라 프로세스가 죽는다. checked로 막고 음수와 함께 거절
+        let Some(to) = base.checked_add(dlibmove).filter(|t| *t >= 0) else {
+            return Err(STG_E_INVALIDFUNCTION.into());
+        };
         if to == 0 && b.pos != 0 {
             // 처음으로: 다음 Read에서 새로 받는다
             b.resp = None;

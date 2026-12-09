@@ -40,8 +40,8 @@ notify-debouncer-mini = "0.7.0"
 
 [target.'cfg(windows)'.dependencies]
 # 셸 아이콘(탐색기와 같은 파일/폴더 그림) 추출용
-# 창 밖으로 끌어 받기(가상 파일): Ole·DataExchange·Memory·StructuredStorage·SystemServices
-windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_Foundation", "Win32_System_Ole", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Com_StructuredStorage", "Win32_System_SystemServices"] }
+# 창 밖으로 끌어 받기(가상 파일): Ole·DataExchange·Memory·StructuredStorage·SystemServices·KeyboardAndMouse
+windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_Foundation", "Win32_System_Ole", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Com_StructuredStorage", "Win32_System_SystemServices", "Win32_UI_Input_KeyboardAndMouse"] }
 # COM 객체 구현(#[implement]). windows 0.62엔 implement feature가 없다
 windows-core = "0.62"
 # 끌어 받기에서 파일 본문 받기. 서버가 OS 신뢰 저장소의 자체 서명 CA를 쓸 수 있어 native roots
