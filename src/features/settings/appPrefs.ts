@@ -21,6 +21,12 @@ export interface AppPrefs {
   receivePcDir: string | null;
   /** 드라이브로 받을 폴더. null이면 로그인할 때 내 첫 저장소의 '받은 파일'로 정한다(폴더는 받을 때 만든다) */
   receiveDrive: DriveFolder | null;
+  /** 백업 위치. null이면 기본(backup/constants의 DEFAULT_DIR) */
+  backupDir: string | null;
+  /** 매일 backupTime에 백업 */
+  backupDaily: boolean;
+  /** "HH:MM" */
+  backupTime: string;
 }
 
 export interface DriveFolder {
@@ -30,7 +36,7 @@ export interface DriveFolder {
 }
 
 const KEY = "seadrive.prefs";
-const DEFAULTS: AppPrefs = { theme: "system", font: "system", zoom: 1, closeToTray: true, downloadDir: null, nearbyVisible: true, receiveTo: null, receivePcDir: null, receiveDrive: null };
+const DEFAULTS: AppPrefs = { theme: "system", font: "system", zoom: 1, closeToTray: true, downloadDir: null, nearbyVisible: true, receiveTo: null, receivePcDir: null, receiveDrive: null, backupDir: null, backupDaily: false, backupTime: "02:00" };
 const listeners = new Set<() => void>();
 
 function load(): AppPrefs {

@@ -5,6 +5,7 @@ import { MainScreen } from "@/features/browse/MainScreen";
 import { McpBridge, McpToolProvider } from "@/features/mcp/McpBridge";
 import { NearbyRoot } from "@/features/nearby/NearbyRoot";
 import { SyncRoot } from "@/features/sync/SyncRoot";
+import { BackupRoot } from "@/features/backup/BackupRoot";
 import { UploadQueueRoot } from "@/features/upload/useUploadQueue";
 import { StorageError } from "@/storage/StorageProvider";
 import { StorageRoot, useSession } from "@/storage/StorageContext";
@@ -34,6 +35,7 @@ function Gate() {
           <McpToolProvider />
           <NearbyRoot />
           <SyncRoot />
+          <BackupRoot />
           <MainScreen />
         </UploadQueueRoot>
       ) : (
