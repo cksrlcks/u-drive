@@ -48,5 +48,19 @@ for (const f of [...walk(join(root, "src/features")), join(root, "src/App.tsx")]
   });
 }
 
+// 3) lib.rs에 등록한 앱 커맨드는 build.rs COMMANDS와 메인 창 capability(allow-…)에도 있어야 한다.
+//    빠지면 앱에서 부를 때 "not allowed by ACL"로 막힌다(v0.18.0 백업 명령).
+const tauri = (p) => readFileSync(join(root, "src-tauri", p), "utf8");
+const handlers = tauri("src/lib.rs").match(/generate_handler!\[([^\]]*)\]/)[1].split(",").map((s) => s.trim().split("::").pop()).filter(Boolean);
+const commands = tauri("build.rs").match(/COMMANDS[^=]*=\s*&\[([^\]]*)\]/)[1];
+const mainPerms = JSON.parse(tauri("capabilities/default.json")).permissions;
+for (const h of handlers.filter((h) => h !== "greet")) {
+  const missing = [!commands.includes(`"${h}"`) && "build.rs", !mainPerms.includes(`allow-${h.replace(/_/g, "-")}`) && "capabilities/default.json"].filter(Boolean);
+  if (missing.length) {
+    console.error(`tauri command not allowed: ${h} (missing in ${missing.join(", ")})`);
+    failed = true;
+  }
+}
+
 if (failed) process.exit(1);
 console.log("lint ok");

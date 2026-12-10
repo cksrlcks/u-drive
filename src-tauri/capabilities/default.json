@@ -57,6 +57,13 @@
     "allow-sync-state-delete",
     "allow-start-drag-out",
     "allow-drag-out-url",
-    "allow-drag-out-promise-done"
+    "allow-drag-out-promise-done",
+    "allow-set-tray-tooltip",
+    "allow-backup-prepare",
+    "allow-backup-move",
+    "allow-backup-read",
+    "allow-backup-write",
+    "allow-backup-list",
+    "allow-backup-prune"
   ]
 }

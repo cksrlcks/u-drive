@@ -36,6 +36,13 @@ const COMMANDS: &[&str] = &[
     "start_drag_out",
     "drag_out_url",
     "drag_out_promise_done",
+    "set_tray_tooltip",
+    "backup_prepare",
+    "backup_move",
+    "backup_read",
+    "backup_write",
+    "backup_list",
+    "backup_prune",
 ];
 
 fn main() {
