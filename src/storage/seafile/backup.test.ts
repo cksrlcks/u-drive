@@ -36,7 +36,9 @@ describe("SeafileBackupSource", () => {
           page_info: { has_next_page: false, current_page: 2 },
           repos: [{ id: "r3", name: "공용", owner_email: "7@seafile_group", owner_contact_email: "7@seafile_group", group_name: "디자인팀", encrypted: false }],
         }),
-      );
+      )
+      .mockResolvedValueOnce(json({ email: "me@auth.local", is_staff: true }))
+      .mockResolvedValueOnce(json([{ id: "r1" }, { id: "r3" }]));
     const libs = await source().listAllLibraries();
     expect(libs).toEqual([
       { id: "r1", name: "영업팀", owner: "kim@x.com", encrypted: false },
@@ -47,25 +49,47 @@ describe("SeafileBackupSource", () => {
     expect(fetchMock.mock.calls[1][0]).toBe("https://host.example/api/v2.1/admin/libraries/?page=2&per_page=100");
   });
 
-  it("listDir maps admin dirents", async () => {
-    fetchMock.mockResolvedValue(
-      json({
-        dirent_list: [
-          { is_file: true, obj_name: "x", last_update: "2026-12-01T10:00:00+09:00", file_size: "1.2 MB" },
-          { is_file: false, obj_name: "d", last_update: "2026-11-01T10:00:00+09:00", file_size: "" },
-        ],
-      }),
-    );
-    expect(await source().listDir("r1", "/a b")).toEqual([
-      { name: "x", type: "file", mtime: "2026-12-01T10:00:00+09:00" },
-      { name: "d", type: "dir", mtime: "2026-11-01T10:00:00+09:00" },
-    ]);
-    expect(fetchMock.mock.calls[0][0]).toBe("https://host.example/api/v2.1/admin/libraries/r1/dirents/?parent_dir=%2Fa+b");
+  it("listAllLibraries shares libraries this account cannot read yet, read-only", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        json({
+          page_info: { has_next_page: false },
+          repos: [
+            { id: "r1", name: "내 것", owner_email: "me@auth.local", encrypted: false },
+            { id: "r2", name: "이미 공유됨", owner_email: "a@x", encrypted: false },
+            { id: "r3", name: "새로", owner_email: "b@x", encrypted: false },
+            { id: "r4", name: "비밀", owner_email: "c@x", encrypted: true },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(json({ email: "me@auth.local", contact_email: "me@x.com", is_staff: true }))
+      .mockResolvedValueOnce(json([{ id: "r1", type: "repo" }, { id: "r2", type: "srepo" }]))
+      .mockResolvedValueOnce(json({ success: [{ repo_id: "r3" }], failed: [] }));
+    expect((await source().listAllLibraries()).map((l) => l.id)).toEqual(["r1", "r2", "r3", "r4"]);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    const [url, init] = fetchMock.mock.calls[3];
+    expect(url).toBe("https://host.example/api/v2.1/admin/shares/");
+    expect(init.method).toBe("POST");
+    expect(Object.fromEntries(new URLSearchParams(String(init.body)))).toEqual({ repo_id: "r3", share_type: "user", share_to: "me@auth.local", permission: "r", path: "/" });
   });
 
-  it("downloadUrl asks the admin dirent API for a link", async () => {
-    fetchMock.mockResolvedValue(json({ download_url: "https://f/x" }));
+  it("listDir reads through the user API", async () => {
+    fetchMock.mockResolvedValue(
+      json([
+        { id: "f1", type: "file", name: "x", mtime: 1764550800, size: 3 },
+        { id: "d1", type: "dir", name: "d", mtime: 1761958800 },
+      ]),
+    );
+    expect(await source().listDir("r1", "/a b")).toEqual([
+      { name: "x", type: "file", mtime: "1764550800" },
+      { name: "d", type: "dir", mtime: "1761958800" },
+    ]);
+    expect(fetchMock.mock.calls[0][0]).toBe("https://host.example/api2/repos/r1/dir/?p=%2Fa+b");
+  });
+
+  it("downloadUrl asks the user file API for a link", async () => {
+    fetchMock.mockResolvedValue(json("https://f/x"));
     expect(await source().downloadUrl("r1", "/a/x.psd")).toBe("https://f/x");
-    expect(fetchMock.mock.calls[0][0]).toBe("https://host.example/api/v2.1/admin/libraries/r1/dirent/?path=%2Fa%2Fx.psd&dl=1");
+    expect(fetchMock.mock.calls[0][0]).toBe("https://host.example/api2/repos/r1/file/?p=%2Fa%2Fx.psd");
   });
 });

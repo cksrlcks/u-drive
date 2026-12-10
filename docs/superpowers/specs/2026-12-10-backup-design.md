@@ -38,6 +38,7 @@
 - 트레이 상주, `--autostart` 자동 실행(창 숨김)이 이미 있다(`src-tauri/src/lib.rs`).
 - 서버: **Seafile 13.0.28** (`/api2/server-info/`).
 - Seahub 소스(master) 확인 결과:
+  - **2026-12-10 변경(v0.18.2)**: 아래 두 API는 Pro + `ENABLE_SYS_ADMIN_VIEW_REPO`에서만 남의 라이브러리를 읽는다(CE는 403 `Feature disabled.`). 사내 서버가 CE라 내용은 일반 API(`/api2/repos/{id}/dir/`, `/file/`)로 읽고, 못 읽는 라이브러리는 `POST /api/v2.1/admin/shares/`로 백업 계정에 읽기 전용 공유한다. 3~5단계의 dirents·dirent는 이 일반 API로 바뀌었다.
   - `GET /api/v2.1/admin/libraries/{repo_id}/dirents/?parent_dir=/` — 한 폴더만, 페이지 없음. 항목: `is_file`, `obj_name`, `file_size`(**"1.2 MB" 같은 문자열**), `last_update`(ISO 시각). **파일 ID(obj_id)를 주지 않는다.**
   - `GET /api/v2.1/admin/libraries/{repo_id}/dirent/?path=/a.psd&dl=1` → `{ download_url }`. 남의 라이브러리도 된다. 권한: `IsAdminUser` + 관리자 역할 `can_manage_library()`. 서버 접근 로그가 남는다.
   - 그래서 변경 감지는 인계 문서의 파일 ID 비교 대신 **경로 + `last_update`** 로 한다.

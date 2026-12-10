@@ -239,6 +239,7 @@ describe("runBackup", () => {
 
   it("listing error skips the library without moving anything", async () => {
     source.addLib(LIB, { "/a.txt": "1", "/sub/b.txt": "1" });
+    source.addLib({ ...LIB, id: "r2", name: "총무팀" }, { "/c.txt": "1" });
     await run();
     source.failListAt = "/sub";
     const r = await run();
@@ -246,6 +247,19 @@ describe("runBackup", () => {
     expect(Object.keys(manifest().files).sort()).toEqual(["/a.txt", "/sub/b.txt"]);
     expect(r.failures).toEqual([{ path: "영업팀/", reason: "boom" }]);
     expect(r.status).toBe("partial");
+  });
+
+  it("a run that could read no library at all fails and skips cleanup", async () => {
+    source.addLib(LIB, { "/a.txt": "1" });
+    source.addLib({ ...LIB, id: "r2", name: "총무팀" }, { "/c.txt": "1" });
+    source.addLib({ ...LIB, id: "r3", name: "비밀", encrypted: true }, {});
+    source.failListAt = "/";
+    const r = await run();
+    expect(r.status).toBe("failed");
+    expect(r.error).toBe("라이브러리를 하나도 읽지 못함");
+    expect(r.failures.map((f) => f.path)).toEqual(["영업팀/", "총무팀/"]);
+    expect(fs.pruned).toEqual([]);
+    expect(fs.files.has("R/_last_backup.txt")).toBe(false);
   });
 
   it("interrupted run resumes without downloading twice", async () => {

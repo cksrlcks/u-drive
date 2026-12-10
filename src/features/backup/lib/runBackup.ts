@@ -68,6 +68,9 @@ export async function runBackup(deps: RunDeps, opts: RunOpts): Promise<BackupRes
   const today = localDate(deps.now());
   const result: BackupResult = { startedAt: deps.now().getTime(), endedAt: 0, status: "success", files: 0, bytes: 0, failures: [], libraries: [] };
   let seq = 0;
+  /** 내용을 읽으려 한 라이브러리 수, 그중 폴더 목록을 못 받은 수 */
+  let tried = 0;
+  let unreadable = 0;
 
   /** 기존 사본을 비킨다. 없으면(처음 받는 파일) true. 잠김 등으로 못 비키면 실패로 기록하고 false. 디스크 가득 참은 실행을 멈춘다 */
   const moveAside = async (from: string, to: string, failPath: string): Promise<boolean> => {
@@ -85,12 +88,14 @@ export async function runBackup(deps: RunDeps, opts: RunOpts): Promise<BackupRes
 
   const backupLibrary = async (lib: BackupLibrary, m: Manifest, progress: Omit<BackupProgress, "path" | "files" | "bytes">) => {
     let server: ServerFile[];
+    tried++;
     try {
       server = await walk(source, lib.id);
     } catch (e) {
       // 목록을 다 못 받았는데 진행하면 못 받은 파일이 '삭제'로 보인다 → 이 라이브러리는 건너뛴다
       if (isUnauthorized(e)) throw e;
       result.failures.push({ path: `${lib.name}/`, reason: message(e) });
+      unreadable++;
       return;
     }
     const plan = planLibrary(m.files, server, confirmed.has(lib.id));
@@ -210,6 +215,8 @@ export async function runBackup(deps: RunDeps, opts: RunOpts): Promise<BackupRes
       await backupLibrary(lib, m, progress);
     }
 
+    // 하나도 못 읽었으면(권한·서버 설정 문제) 성공으로 보이지 않게 하고 정리도 하지 않는다
+    if (tried > 0 && unreadable === tried) throw new Error("라이브러리를 하나도 읽지 못함");
     result.status = result.failures.length ? "partial" : "success";
     if (!result.libraries.some((l) => l.status === "needsConfirm" || l.status === "serverMissing")) {
       await fs.prune(root, addDays(today, -KEEP_DAYS));
