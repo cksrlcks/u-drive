@@ -12,7 +12,7 @@ import { formatSize } from "@/lib/format";
 import { useSession, useStorage } from "@/storage/StorageContext";
 import { BackupConfirmDialog } from "./BackupConfirmDialog";
 import { BackupLogDialog } from "./BackupLogDialog";
-import { backupRoot, loadLastResult, setLastRunSlot, startBackup, stopBackup, useBackupState } from "./backupStore";
+import { backupRoot, forgetLibrary, loadLastResult, setLastRunSlot, startBackup, stopBackup, useBackupState } from "./backupStore";
 import { resultText } from "./lib/resultText";
 import { isStale, lastSlot } from "./lib/schedule";
 import type { LibOutcome } from "./type";
@@ -125,13 +125,17 @@ export function BackupPage() {
             title={`${l.owner}/${l.name}`}
             desc={
               <span className={cn(l.status === "needsConfirm" && "text-destructive")}>
-                {l.status === "needsConfirm" ? `바뀌거나 사라진 파일 ${l.pending}개 — 대량 변경이라 멈췄습니다` : "서버에서 찾을 수 없습니다. 백업 사본은 그대로 둡니다"}
+                {l.status === "needsConfirm" ? `바뀌거나 사라진 파일 ${l.pending}개 — 대량 변경이라 멈췄습니다` : "서버에서 찾을 수 없습니다. 백업 사본은 그대로 둡니다. 이 줄이 남아 있으면 30일 정리를 하지 않으니, 확인했으면 목록에서 빼세요"}
               </span>
             }
           >
-            {l.status === "needsConfirm" && (
+            {l.status === "needsConfirm" ? (
               <button type="button" disabled={!app || st.running} onClick={() => setConfirm(l)} className={btnOutline}>
                 확인하고 계속
+              </button>
+            ) : (
+              <button type="button" disabled={!app || st.running} onClick={() => void forgetLibrary(l.id)} className={btnOutline}>
+                목록에서 빼기
               </button>
             )}
           </Row>

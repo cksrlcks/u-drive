@@ -9,6 +9,7 @@ import { trayText } from "./lib/trayText";
 import { setTrayTooltip } from "./native";
 
 const TICK_MS = 60_000;
+const state0 = { running: false, progress: null, last: null, lastSuccessAt: null };
 
 /** 매일 백업 예약 실행과 트레이 툴팁. 관리자 계정·설치된 앱에서만 */
 export function BackupRoot() {
@@ -40,10 +41,11 @@ export function BackupRoot() {
     return () => clearInterval(id);
   }, [on, storage]);
 
+  // 동작하지 않을 때(관리자 확인 실패·로그아웃)도 매일 백업이 켜져 있으면 "멈춤"을 남긴다
   useEffect(() => {
-    if (on) void setTrayTooltip(trayText(state, backupDaily, new Date(clock)));
+    if (isTauri()) void setTrayTooltip(trayText(state, backupDaily, new Date(clock), on));
   }, [on, state, backupDaily, clock]);
-  useEffect(() => () => void setTrayTooltip("U-Drive"), []);
+  useEffect(() => () => void setTrayTooltip(trayText(state0, getPrefs().backupDaily, new Date(), false)), []);
 
   return null;
 }

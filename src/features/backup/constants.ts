@@ -12,3 +12,5 @@ export const CONCURRENCY = 3;
 export const STALE_HOURS = 36;
 export const DEFAULT_DIR = "D:\\backup\\files";
 export const DEFAULT_TIME = "02:00";
+/** 받는 중 이만큼 아무것도 오지 않으면 그 시도를 실패로 보고 다시 시도한다 */
+export const STALL_MS = 5 * 60_000;

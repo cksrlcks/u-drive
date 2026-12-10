@@ -9,6 +9,8 @@ export function useBackupAvailable(): boolean {
     queryFn: () => source!.isAdmin(),
     enabled: !!source,
     staleTime: Infinity,
+    // 정전 뒤 서버보다 앱이 먼저 뜨면 첫 확인이 실패한다. 숨은 창이라 포커스로 다시 묻지 않으므로 실패면 1분마다 다시 확인
+    refetchInterval: (q) => (q.state.status === "error" ? 60_000 : false),
   });
   return !!source && data === true;
 }

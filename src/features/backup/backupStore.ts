@@ -81,3 +81,15 @@ export async function loadLastResult(): Promise<void> {
 const SLOT_KEY = "seadrive.backupSlot";
 export const getLastRunSlot = () => localStorage.getItem(SLOT_KEY);
 export const setLastRunSlot = (day: string) => localStorage.setItem(SLOT_KEY, day);
+
+/**
+ * 서버에서 지운 라이브러리를 백업 목록에서 뺀다. 받아 둔 파일은 그대로 두고 매니페스트만 .removed로 바꾼다.
+ * 이것이 남아 있는 동안은 30일 정리가 멈추므로, 관리자가 확인한 뒤 뺀다.
+ */
+export async function forgetLibrary(id: string): Promise<void> {
+  const root = backupRoot();
+  await tauriBackupFs.move(`${root}/_manifest/${id}.json`, `${root}/_manifest/${id}.json.removed`);
+  const last = state.last && { ...state.last, libraries: state.last.libraries.filter((l) => l.id !== id) };
+  set({ last });
+  if (last) await tauriBackupFs.write(`${root}/_last_result.json`, JSON.stringify(last)).catch(() => undefined);
+}

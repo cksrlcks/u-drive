@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import { STALL_MS } from "./constants";
+import { withStall } from "./lib/stall";
 
 /** 백업 엔진이 쓰는 로컬 파일 작업. 테스트에서는 메모리 가짜로 바꾼다 */
 export interface BackupFs {
@@ -25,13 +27,7 @@ export const tauriBackupFs: BackupFs = {
   prune: (root, cutoff) => invoke("backup_prune", { root, cutoff }),
   async download(url, path, onBytes) {
     const { download } = await import("@tauri-apps/plugin-upload");
-    let last = 0;
-    await download(url, path, (p) => {
-      const now = performance.now();
-      if (now - last < 100) return;
-      last = now;
-      onBytes(p.progressTotal);
-    });
+    await withStall((tick) => download(url, path, (p) => tick(p.progressTotal)), STALL_MS, onBytes);
   },
 };
 

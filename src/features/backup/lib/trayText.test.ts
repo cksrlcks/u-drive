@@ -37,6 +37,17 @@ describe("trayText", () => {
     expect(trayText({ ...base, last: old, lastSuccessAt: old.endedAt }, true, now)).toBe("U-Drive · 백업: 36시간 넘게 성공 없음");
   });
 
+  it("a run stuck for days still shows the stale warning", () => {
+    const old = done({ endedAt: now.getTime() - 40 * 3600_000 });
+    const running = { ...base, running: true, progress: { libIndex: 3, libTotal: 40, libName: "a", path: "", files: 0, bytes: 0 }, last: old, lastSuccessAt: old.endedAt };
+    expect(trayText(running, true, now)).toBe("U-Drive · 백업: 36시간 넘게 성공 없음 (백업 중 3/40)");
+  });
+
+  it("says daily backup is stopped when the backup side is not active", () => {
+    expect(trayText(base, true, now, false)).toBe("U-Drive · 백업 멈춤: 로그인·서버 연결을 확인하세요");
+    expect(trayText(base, false, now, false)).toBe("U-Drive");
+  });
+
   it("is plain when nothing has run", () => {
     expect(trayText(base, false, now)).toBe("U-Drive");
   });
