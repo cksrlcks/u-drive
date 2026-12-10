@@ -27,6 +27,7 @@
 20. [서버를 거치는가: 기능별 정리](#20-서버를-거치는가-기능별-정리)
 21. [기능별 출처: Seafile API vs 자체 개발](#21-기능별-출처-seafile-api-vs-자체-개발)
 22. [보안 처리 사항](#22-보안-처리-사항)
+23. [서버 파일 백업](#23-서버-파일-백업)
 
 ---
 
@@ -719,6 +720,8 @@ flowchart LR
 | localStorage | `seadrive.interruptedUploads` | 이어 올릴 대상 파일 기록 |
 | localStorage | `seadrive.sync.links` | 동기화 연결 목록 (서버·계정·저장소·드라이브 경로·PC 경로) |
 | 앱 데이터 폴더 | `sync/<연결 id>.json` | 동기화 기준 상태 |
+| localStorage | `seadrive.backupSlot` | 매일 백업을 마지막으로 돌린 예약 날짜 |
+| 백업 폴더 | `_manifest/<저장소id>.json`, `_last_result.json`, `_last_backup.txt` | 서버 파일 백업 상태 ([23장](#23-서버-파일-백업)) |
 | 앱 설정 폴더 | `mcp.json` | Claude 중계용 포트·토큰 (이 사용자만 읽기) |
 | 앱 캐시 폴더 | `nearby/`, `nearby-in/` | 바로 보내기 임시 파일 |
 | 앱 로그 폴더 | `drive.log`, `drive.old.log` | 오류 로그 |
@@ -809,6 +812,7 @@ flowchart TB
 | **끌어서 옮기기** | 🟨 | 여러 항목 이동(`/api/v2.1/repos/sync-batch-move-item/`) | 끌기 동작, 같은 저장소의 하위 폴더로만 제한, **되돌리기**(반대 방향으로 다시 이동 요청) |
 | **업로드** | 🟨 | 업로드 링크(`upload-link`), 조각 업로드 프로토콜(`Content-Range`), 이미 받은 바이트 조회(`file-uploaded-bytes`), 중간 폴더 자동 생성(`relative_path`) | 큐(동시 3개·재시도 2번·취소), 8MB 조각 나누기, **이어 올릴 파일 기록**(이름+크기+수정시각), 업로드 링크 만료 시 다시 받기, 덮어쓰기 확인 대화상자, 끌어다 놓기·폴더 구조 유지 |
 | **폴더 동기화** | 🟨 | 업로드(덮어쓰기)·삭제·새 폴더 API를 그대로 씀 | PC 폴더 감시(Rust `notify`), 기준 상태 비교, 대량 삭제 확인, 제외 규칙, 동기화 폴더 읽기 전용·경고, 배지·관리 메뉴 |
+| **서버 파일 백업** | 🟨 | 관리자 라이브러리 목록·폴더 목록·다운로드 링크 API를 그대로 씀 | 증분 비교(매니페스트), Windows 파일 이름 바꾸기, `_변경전`·`_삭제됨` 보관과 30일 정리, 대량 변경 확인, 매일 예약 실행, 트레이 표시 |
 | **다운로드** | 🟨 | 임시 다운로드 링크(`/api2/repos/:id/file/`) | 큐(동시 2개), 시작 직전에 링크 받기, 디스크로 직접 저장(Tauri 플러그인), 같은 이름이면 번호 붙이기, 폴더에서 보기 |
 | **미리보기** | 🟨 | 파일 내용(다운로드 링크), 썸네일 | 뷰어 전부: 확대·축소·회전, 이전/다음 파일, 마크다운 렌더링, PDF 표시, UTF-8이 아니면 EUC-KR로 다시 읽기 |
 | **통합 검색** | 🟨 | 저장소 전체 트리 한 번에(`/api/v2.1/repos/:id/dir/?recursive=1`), 내용이 바뀌었는지 알 수 있는 `head_commit_id` | **Seafile 검색 API는 쓰지 않는다.** 인덱스 만들기, 저장소별 캐시와 갱신 판단, 이름 일치 순위 매기기 |
@@ -825,7 +829,7 @@ flowchart TB
 
 ### 21.3 앱이 쓰는 Seafile API 전체 목록
 
-모두 `src/storage/seafile/SeafileProvider.ts`에 있다. 예외는 마지막 두 줄이다.
+모두 `src/storage/seafile/SeafileProvider.ts`에 있다. 예외는 `/api2/ping/`부터 마지막까지다.
 
 | 메서드 | 경로 | 쓰는 기능 |
 | --- | --- | --- |
@@ -854,6 +858,9 @@ flowchart TB
 | DELETE | `/api/v2.1/repos/:id/trash/?keep_days=0` | 휴지통 비우기 |
 | GET | `/api2/ping/` | 바로 보내기의 회사 네트워크 판정 (`src/features/nearby/nearby.ts`, `no-cors`라 연결만 확인) |
 | (웹 페이지) | `/profile/` | 비밀번호 변경 화면 열기 (`SettingsDialog.tsx`) |
+| GET | `/api/v2.1/admin/libraries/` | 서버 파일 백업: 전체 라이브러리 (관리자, `src/storage/seafile/backup.ts`) |
+| GET | `/api/v2.1/admin/libraries/:id/dirents/` | 서버 파일 백업: 폴더 목록 (관리자) |
+| GET | `/api/v2.1/admin/libraries/:id/dirent/?dl=1` | 서버 파일 백업: 다운로드 링크 (관리자) |
 
 ### 21.4 알아 둘 점
 
@@ -987,3 +994,22 @@ flowchart LR
 | **업데이트 서명 확인** | 업데이트 파일을 minisign 공개 키로 확인한 뒤에만 설치한다. 서명 키는 GitHub 시크릿에만 있다 | `tauri.conf.json` `plugins.updater.pubkey`, `release.yml` |
 | **업데이트 주소 고정** | GitHub Releases의 `latest.json`만 본다 (HTTPS) | `tauri.conf.json` `endpoints` |
 | **macOS 서명** | 지금은 ad-hoc 서명. 정식 서명·공증 절차는 `docs/macos-release.md` | `release.yml` |
+
+---
+
+## 23. 서버 파일 백업
+
+시스템 관리자 계정이면 **설정 → 백업**이 보인다. 서버의 모든 라이브러리를 원래 폴더 모습 그대로 이 PC에 받아 둔다. Seafile 서버가 죽어도 탐색기로 파일을 열 수 있게 하려는 것이다. 설계는 `docs/superpowers/specs/2026-12-10-backup-design.md`, 백업 PC 준비는 `docs/backup-pc-setup.md`.
+
+- **보이는 조건**: 설치된 앱 + Seafile 서버 + `/api2/account/info/`의 `is_staff`. Waple 서버에서는 메뉴가 없다(`StorageProvider.backupSource`가 없음).
+- **가져오기(pull) 구조**: 백업 PC가 서버에서 읽기만 한다. 서버는 백업 PC에 쓸 수 없다.
+- **증분**: 라이브러리마다 `_manifest/<저장소id>.json`에 서버 경로 → (수정 시각, 로컬 경로)를 둔다. 관리자 폴더 목록 API는 파일 ID를 주지 않아서 **수정 시각**으로 바뀐 파일을 찾는다. 파일 50개마다 저장해서 끊겨도 이어서 받는다.
+- **지우지 않는다**: 서버에서 바뀐 파일의 이전 사본은 `_변경전/<날짜>/`, 사라진 파일은 `_삭제됨/<날짜>/`로 옮기고 30일 뒤 지운다.
+- **대량 변경 확인**: 한 라이브러리에서 바뀌거나 사라질 파일이 30%를 넘고 50개 이상이면 그 라이브러리는 기존 사본을 건드리지 않고 "확인 필요"로 멈춘다(랜섬웨어로 암호화된 파일이 올라온 경우 대비). 서버 목록에서 사라진 라이브러리도 그대로 둔다. 이런 라이브러리가 남아 있으면 30일 정리를 하지 않는다.
+- **폴더 목록을 다 못 받으면** 그 라이브러리는 건너뛴다(못 받은 파일이 '삭제'로 보이지 않게).
+- **Windows 이름**: `: * ? " < > |`는 전각 문자로, 끝의 공백·마침표는 `_`로, `CON` 같은 예약 이름은 앞에 `_`, 대소문자만 다른 이름은 ` (2)`.
+- **암호화 라이브러리**: 받을 수 없어 건너뛰고 로그에 표시.
+- **예약 실행**: 앱 안에서 1분마다 확인한다(앱이 켜져 있어야 함). 놓친 예약은 앱이 켜지면 바로 돈다. 트레이 툴팁에 마지막 결과·확인 필요·실패·36시간 넘게 성공 없음을 보여 준다.
+- **디스크 가득 참**은 그 자리에서 실행을 멈추고 "실패: 디스크 공간 부족".
+- **코드 위치**: 관리자 API `src/storage/seafile/backup.ts`, 엔진 `src/features/backup/lib/runBackup.ts`(의존성 주입, 메모리 가짜로 테스트), 화면 `src/features/backup/BackupPage.tsx`, 파일 명령 `src-tauri/src/backupfs.rs`.
+- **하지 않는 것**: 파일 이력·공유 링크·권한 복구(서버 DB 백업 영역), 관리자 토큰 DPAPI 보관(세션 토큰 전체가 localStorage라 백업만 옮겨도 효과 없음).
