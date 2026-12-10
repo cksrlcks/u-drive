@@ -19,8 +19,8 @@ function numbered(name: string, n: number, isFile: boolean): string {
   return dot > 0 ? `${name.slice(0, dot)} (${n})${name.slice(dot)}` : `${name} (${n})`;
 }
 
-/** 지난 백업(prev)과 서버 목록을 비교해 받을·옮길 파일을 정하고, 새 파일에 Windows용 로컬 경로를 배정한다 */
-export function planLibrary(prev: Record<string, ManifestFile>, server: ServerFile[]): LibPlan {
+/** 지난 백업(prev)과 서버 목록을 비교해 받을·옮길 파일을 정하고, 새 파일에 Windows용 로컬 경로를 배정한다. confirmed = 대량 변경을 허락받음 */
+export function planLibrary(prev: Record<string, ManifestFile>, server: ServerFile[], confirmed = false): LibPlan {
   const onServer = new Map(server.map((f) => [f.path, f]));
   // 로컬 부모 폴더(소문자) → 그 안에서 쓰인 이름(소문자). Windows는 대소문자를 구분하지 않는다
   const taken = new Map<string, Set<string>>();
@@ -40,7 +40,20 @@ export function planLibrary(prev: Record<string, ManifestFile>, server: ServerFi
     return cand;
   };
 
-  // 1) 남는 파일의 기존 배정을 먼저 등록해 새 이름이 겹치지 않게 한다
+  // 기존 배정을 등록해 새 이름이 겹치지 않게 한다
+  const register = (path: string, local: string) => {
+    const s = path.slice(1).split("/");
+    const l = local.split("/");
+    for (let i = 0; i < s.length - 1; i++) {
+      const sdir = `/${s.slice(0, i + 1).join("/")}`;
+      if (dirMap.has(sdir)) continue;
+      dirMap.set(sdir, l.slice(0, i + 1).join("/"));
+      reserve(l.slice(0, i).join("/"), l[i]);
+    }
+    reserve(l.slice(0, -1).join("/"), l[l.length - 1]);
+  };
+
+  // 1) 남는 파일
   const change: LibPlan["change"] = [];
   const remove: LibPlan["remove"] = [];
   for (const [path, m] of Object.entries(prev)) {
@@ -49,17 +62,13 @@ export function planLibrary(prev: Record<string, ManifestFile>, server: ServerFi
       remove.push({ path, local: m.local });
       continue;
     }
-    const s = path.slice(1).split("/");
-    const l = m.local.split("/");
-    for (let i = 0; i < s.length - 1; i++) {
-      const sdir = `/${s.slice(0, i + 1).join("/")}`;
-      if (dirMap.has(sdir)) continue;
-      dirMap.set(sdir, l.slice(0, i + 1).join("/"));
-      reserve(l.slice(0, i).join("/"), l[i]);
-    }
-    reserve(l.slice(0, -1).join("/"), l[l.length - 1]);
+    register(path, m.local);
     if (f.mtime !== m.mtime) change.push({ path, mtime: f.mtime, local: m.local });
   }
+  const touched = change.length + remove.length;
+  const mass = touched >= MASS_CHANGE_MIN && touched > Object.keys(prev).length * MASS_CHANGE_RATIO;
+  // 보류 중이면 사라질 파일도 아직 디스크에 있다. 대소문자만 바꾼 폴더(/Docs → /docs)가 같은 자리에 놓이지 않게 그 이름도 피한다
+  if (mass && !confirmed) for (const r of remove) register(r.path, r.local);
 
   // 2) 새 파일: 서버 경로 순서대로 폴더·파일 이름을 배정
   const add: LibPlan["add"] = [];
@@ -79,7 +88,5 @@ export function planLibrary(prev: Record<string, ManifestFile>, server: ServerFi
     add.push({ path: f.path, mtime: f.mtime, local: join(parent, unique(parent, safeName(s[s.length - 1]), true)) });
   }
 
-  const touched = change.length + remove.length;
-  const mass = touched >= MASS_CHANGE_MIN && touched > Object.keys(prev).length * MASS_CHANGE_RATIO;
   return { add, change, remove, mass };
 }

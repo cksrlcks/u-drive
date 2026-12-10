@@ -76,4 +76,19 @@ describe("planLibrary", () => {
   it("counts removals toward mass change", () => {
     expect(planLibrary(prevOf(200), serverOf(139, 0)).mass).toBe(true);
   });
+
+  it("while held, new names avoid the local names of files about to be removed", () => {
+    const prev: Record<string, ManifestFile> = {};
+    const server: { path: string; mtime: string }[] = [];
+    for (let i = 0; i < 100; i++) {
+      prev[`/Docs/f${i}.txt`] = { mtime: "1", local: `Docs/f${i}.txt` };
+      prev[`/o${i}.txt`] = { mtime: "1", local: `o${i}.txt` };
+      server.push({ path: `/docs/f${i}.txt`, mtime: "1" }, { path: `/o${i}.txt`, mtime: "1" });
+    }
+    const held = planLibrary(prev, server, false);
+    expect(held.mass).toBe(true);
+    expect(held.add[0].local).toBe("docs (2)/f0.txt");
+    // 확인 뒤에는 옛 파일을 먼저 치우므로 같은 이름을 써도 된다
+    expect(planLibrary(prev, server, true).add[0].local).toBe("docs/f0.txt");
+  });
 });

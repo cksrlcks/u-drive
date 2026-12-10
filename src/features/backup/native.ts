@@ -39,3 +39,6 @@ export const setTrayTooltip = (text: string) => invoke("set_tray_tooltip", { tex
 
 /** Rust가 붙인 DISK_FULL 표시, 또는 다운로드 플러그인이 그대로 넘긴 OS 오류 */
 export const isDiskFull = (e: unknown) => /DISK_FULL|os error (112|39|28)\b|not enough space|no space left/i.test(e instanceof Error ? e.message : String(e));
+
+/** Rust가 붙인 NOT_FOUND 표시: 옮길 파일이 이미 없다 */
+export const isNotFound = (e: unknown) => /NOT_FOUND/.test(e instanceof Error ? e.message : String(e));

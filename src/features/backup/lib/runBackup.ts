@@ -1,6 +1,6 @@
 import { StorageError, type BackupLibrary, type BackupSource } from "@/storage/StorageProvider";
 import { CONCURRENCY, FLUSH_EVERY, KEEP_DAYS, RETRIES } from "../constants";
-import { isDiskFull, type BackupFs } from "../native";
+import { isDiskFull, isNotFound, type BackupFs } from "../native";
 import type { BackupProgress, BackupResult, Manifest, ServerFile } from "../type";
 import { planLibrary } from "./planLibrary";
 import { addDays, localDate } from "./schedule";
@@ -24,6 +24,7 @@ export interface RunOpts {
 class Stopped extends Error {}
 class DiskFull extends Error {}
 
+const slash = (p: string) => p.replace(/\\/g, "/");
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const isUnauthorized = (e: unknown) => e instanceof StorageError && e.kind === "unauthorized";
 
@@ -68,13 +69,18 @@ export async function runBackup(deps: RunDeps, opts: RunOpts): Promise<BackupRes
   const result: BackupResult = { startedAt: deps.now().getTime(), endedAt: 0, status: "success", files: 0, bytes: 0, failures: [], libraries: [] };
   let seq = 0;
 
-  /** 옮기기 실패는 대개 이미 없는 파일이라 무시한다. 디스크 가득 참만 실행을 멈춘다 */
-  const moveAside = async (from: string, to: string) => {
+  /** 기존 사본을 비킨다. 없으면(처음 받는 파일) true. 잠김 등으로 못 비키면 실패로 기록하고 false. 디스크 가득 참은 실행을 멈춘다 */
+  const moveAside = async (from: string, to: string, failPath: string): Promise<boolean> => {
     try {
       await fs.move(from, to);
     } catch (e) {
       if (isDiskFull(e)) throw new DiskFull();
+      if (!isNotFound(e)) {
+        result.failures.push({ path: failPath, reason: message(e) });
+        return false;
+      }
     }
+    return true;
   };
 
   const backupLibrary = async (lib: BackupLibrary, m: Manifest, progress: Omit<BackupProgress, "path" | "files" | "bytes">) => {
@@ -87,7 +93,7 @@ export async function runBackup(deps: RunDeps, opts: RunOpts): Promise<BackupRes
       result.failures.push({ path: `${lib.name}/`, reason: message(e) });
       return;
     }
-    const plan = planLibrary(m.files, server);
+    const plan = planLibrary(m.files, server, confirmed.has(lib.id));
     const hold = plan.mass && !confirmed.has(lib.id);
     const libDir = `${root}/${m.localDir}`;
     const save = () => fs.write(`${root}/_manifest/${lib.id}.json`, JSON.stringify(m));
@@ -97,17 +103,18 @@ export async function runBackup(deps: RunDeps, opts: RunOpts): Promise<BackupRes
         result.libraries.push({ id: lib.id, name: lib.name, owner: lib.owner, status: "needsConfirm", pending: plan.change.length + plan.remove.length });
       } else {
         for (const r of plan.remove) {
-          await moveAside(`${libDir}/${r.local}`, `${root}/_삭제됨/${today}/${m.localDir}/${r.local}`);
-          delete m.files[r.path];
+          if (await moveAside(`${libDir}/${r.local}`, `${root}/_삭제됨/${today}/${m.localDir}/${r.local}`, `${lib.name}${r.path}`)) delete m.files[r.path];
         }
       }
       const tasks = hold ? plan.add : [...plan.change, ...plan.add];
       await pool(tasks, CONCURRENCY, async (t) => {
         if (signal.aborted) return;
         onProgress({ ...progress, path: t.path, files: result.files, bytes: result.bytes });
-        const part = `${root}/_tmp/${lib.id}-${seq++}.part`;
+        let part = "";
         let bytes = 0;
         for (let attempt = 0; ; attempt++) {
+          // 시도마다 새 이름: 응답 없음으로 버린 이전 시도가 늦게 쓰더라도 겹치지 않게
+          part = `${root}/_tmp/${lib.id}-${seq++}.part`;
           try {
             await fs.download(await source.downloadUrl(lib.id, t.path), part, (n) => (bytes = n));
             break;
@@ -122,12 +129,16 @@ export async function runBackup(deps: RunDeps, opts: RunOpts): Promise<BackupRes
           }
         }
         // 받기에 성공한 뒤에만 기존 사본을 비킨다. 새 파일이어도 지난 실행이 매니페스트에 적기 전에 끊겼다면 사본이 있다
-        await moveAside(`${libDir}/${t.local}`, `${root}/_변경전/${today}/${m.localDir}/${t.local}`);
+        const failPath = `${lib.name}${t.path}`;
+        if (!(await moveAside(`${libDir}/${t.local}`, `${root}/_변경전/${today}/${m.localDir}/${t.local}`, failPath))) return;
+        const dest = `${libDir}/${t.local}`;
         try {
-          await fs.move(part, `${libDir}/${t.local}`);
+          const placed = await fs.move(part, dest);
+          // 비킨 사이에 같은 이름이 생겨 번호가 붙었으면 매니페스트와 어긋나므로 실패로 둔다
+          if (slash(placed) !== slash(dest)) throw new Error(`같은 이름이 있어 다른 이름으로 저장됨: ${placed}`);
         } catch (e) {
           if (isDiskFull(e)) throw new DiskFull();
-          result.failures.push({ path: `${lib.name}${t.path}`, reason: message(e) });
+          result.failures.push({ path: failPath, reason: message(e) });
           return;
         }
         m.files[t.path] = { mtime: t.mtime, local: t.local };

@@ -7,7 +7,14 @@ use std::path::{Path, PathBuf};
 fn err_string(e: io::Error) -> String {
     // Windows ERROR_DISK_FULL(112)·ERROR_HANDLE_DISK_FULL(39), unix ENOSPC(28)
     let full = matches!(e.raw_os_error(), Some(code) if if cfg!(windows) { code == 112 || code == 39 } else { code == 28 });
-    if full { format!("DISK_FULL: {e}") } else { e.to_string() }
+    if full {
+        format!("DISK_FULL: {e}")
+    } else if e.kind() == io::ErrorKind::NotFound {
+        // 옮길 파일이 이미 없다(처음 받는 파일). 화면은 이것만 무시하고 잠김 등 다른 오류는 실패로 기록한다
+        format!("NOT_FOUND: {e}")
+    } else {
+        e.to_string()
+    }
 }
 
 /// "a.txt" → "a (2).txt", 폴더는 "영업.팀 (2)"
@@ -206,5 +213,13 @@ mod tests {
     fn disk_full_errors_are_marked() {
         assert!(err_string(std::io::Error::from_raw_os_error(if cfg!(windows) { 112 } else { 28 })).starts_with("DISK_FULL: "));
         assert!(!err_string(std::io::Error::from(std::io::ErrorKind::NotFound)).starts_with("DISK_FULL"));
+    }
+
+    #[test]
+    fn missing_source_is_marked_not_found() {
+        let d = temp_dir("notfound");
+        let e = move_free(&d.join("없음.txt"), &d.join("b.txt")).unwrap_err();
+        assert!(err_string(e).starts_with("NOT_FOUND: "));
+        assert!(!err_string(std::io::Error::from(std::io::ErrorKind::PermissionDenied)).starts_with("NOT_FOUND"));
     }
 }

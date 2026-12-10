@@ -50,20 +50,32 @@ class FakeFs implements BackupFs {
   failWith = "network down";
   onDownload: ((n: number) => void) | null = null;
 
-  private exists = (p: string) => this.files.has(p) || [...this.files.keys()].some((k) => k.startsWith(`${p}/`));
+  partPaths: string[] = [];
+  /** 이 경로(소문자)에서 옮기기가 실패한다: 탐색기로 열어 잠긴 파일 */
+  locked = new Set<string>();
+
+  // Windows처럼 대소문자를 구분하지 않는다
+  private same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  private under = (k: string, dir: string) => k.toLowerCase().startsWith(`${dir.toLowerCase()}/`);
+  private exists = (p: string) => [...this.files.keys()].some((k) => this.same(k, p) || this.under(k, p));
+  /** 대소문자를 무시하고 찾은 내용 */
+  get(p: string) {
+    return [...this.files].find(([k]) => this.same(k, p))?.[1];
+  }
   async prepare(root: string) {
     for (const k of [...this.files.keys()]) if (k.startsWith(`${root}/_tmp/`)) this.files.delete(k);
   }
   async move(from: string, to: string) {
-    if (!this.exists(from)) throw new Error("os error 2 not found");
+    if (!this.exists(from)) throw new Error("NOT_FOUND: os error 2");
+    if (this.locked.has(from.toLowerCase())) throw new Error("os error 32 다른 프로세스가 사용 중");
     let target = to;
     for (let n = 2; this.exists(target); n++) target = to.replace(/(\.[^./]+)?$/, (ext) => ` (${n})${ext}`);
     this.moves.push([from, target]);
     for (const [k, v] of [...this.files]) {
-      if (k === from) {
+      if (this.same(k, from)) {
         this.files.delete(k);
         this.files.set(target, v);
-      } else if (k.startsWith(`${from}/`)) {
+      } else if (this.under(k, from)) {
         this.files.delete(k);
         this.files.set(target + k.slice(from.length), v);
       }
@@ -85,6 +97,7 @@ class FakeFs implements BackupFs {
   }
   async download(url: string, path: string, onBytes: (n: number) => void) {
     this.downloads.push(url);
+    this.partPaths.push(path);
     this.onDownload?.(this.downloads.length);
     for (const [key, left] of this.failDownload) {
       if (url.includes(key) && left > 0) {
@@ -279,5 +292,77 @@ describe("runBackup", () => {
     fs.downloads = [];
     await run();
     expect(fs.downloads).toEqual([]);
+  });
+
+  it("renaming a folder by case only never loses the new copy", async () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 100; i++) files[`/Docs/f${i}.txt`] = "1";
+    for (let i = 0; i < 100; i++) files[`/o${i}.txt`] = "1";
+    source.addLib(LIB, files);
+    await run();
+    const tree = source.trees.get("r1")!;
+    for (let i = 0; i < 100; i++) {
+      tree.delete(`/Docs/f${i}.txt`);
+      tree.set(`/docs/f${i}.txt`, "2");
+    }
+
+    const held = await run();
+    expect(held.libraries[0].status).toBe("needsConfirm");
+    expect(fs.get(`${DIR}/Docs/f0.txt`)).toBe("r1:/Docs/f0.txt@1"); // 확인 전에는 옛 사본 그대로
+    expect(fs.get(`${DIR}/docs (2)/f0.txt`)).toBe("r1:/docs/f0.txt@2");
+
+    await run({ confirmed: new Set(["r1"]) });
+    const m = manifest();
+    expect(m.files["/docs/f0.txt"].local).toBe("docs (2)/f0.txt");
+    expect(fs.get(`${DIR}/docs (2)/f0.txt`)).toBe("r1:/docs/f0.txt@2");
+    expect(fs.get(`R/_삭제됨/2026-12-10/kim@x.com/영업팀/Docs/f0.txt`)).toBe("r1:/Docs/f0.txt@1");
+  });
+
+  it("a locked old copy fails that file instead of reporting success", async () => {
+    source.addLib(LIB, { "/a.txt": "1", "/b.txt": "1" });
+    await run();
+    source.trees.get("r1")!.set("/a.txt", "2");
+    fs.locked.add(`${DIR}/a.txt`.toLowerCase());
+    const r = await run();
+    expect(r.status).toBe("partial");
+    expect(r.failures).toEqual([{ path: "영업팀/a.txt", reason: "os error 32 다른 프로세스가 사용 중" }]);
+    expect(manifest().files["/a.txt"].mtime).toBe("1"); // 다음 실행에서 다시 시도
+    expect(fs.get(`${DIR}/a (2).txt`)).toBeUndefined();
+  });
+
+  it("a locked file that left the server stays tracked", async () => {
+    source.addLib(LIB, { "/a.txt": "1", "/b.txt": "1" });
+    await run();
+    source.trees.get("r1")!.delete("/a.txt");
+    fs.locked.add(`${DIR}/a.txt`.toLowerCase());
+    const r = await run();
+    expect(r.failures).toEqual([{ path: "영업팀/a.txt", reason: "os error 32 다른 프로세스가 사용 중" }]);
+    expect(Object.keys(manifest().files).sort()).toEqual(["/a.txt", "/b.txt"]);
+  });
+
+  it("works with a Windows root path that has backslashes", async () => {
+    source.addLib(LIB, { "/a.txt": "1" });
+    const r = await run({ root: "D:\\backup\\files" });
+    expect(r.status).toBe("success");
+    expect(fs.get("D:\\backup\\files/kim@x.com/영업팀/a.txt")).toBe("r1:/a.txt@1");
+  });
+
+  it("each retry downloads into a fresh part file", async () => {
+    source.addLib(LIB, { "/bad.txt": "1" });
+    fs.failDownload.set("bad.txt", 2);
+    await run();
+    expect(new Set(fs.partPaths).size).toBe(3);
+  });
+
+  it("a library removed from the list no longer blocks cleanup", async () => {
+    source.addLib(LIB, { "/a.txt": "1" });
+    await run();
+    source.libs = [];
+    fs.files.set("R/_manifest/r1.json.removed", fs.files.get("R/_manifest/r1.json")!);
+    fs.files.delete("R/_manifest/r1.json");
+    fs.pruned = [];
+    const r = await run();
+    expect(r.libraries).toEqual([]);
+    expect(fs.pruned).toEqual(["2026-11-10"]);
   });
 });
