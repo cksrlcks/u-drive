@@ -22,3 +22,5 @@ export const isDue = (now: Date, time: string, enabled: boolean, lastRunSlot: st
 
 export const isStale = (now: Date, lastSuccessAt: number | null, enabled: boolean) =>
   enabled && (lastSuccessAt === null || now.getTime() - lastSuccessAt > STALE_HOURS * 3600_000);
+
+export const hhmm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;

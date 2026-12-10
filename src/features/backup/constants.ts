@@ -10,5 +10,5 @@ export const RETRIES = 3;
 export const CONCURRENCY = 3;
 /** 주기 백업이 켜져 있는데 마지막 성공이 이보다 오래되면 경고 */
 export const STALE_HOURS = 36;
-export const DEFAULT_DIR = "D:\backup\files";
+export const DEFAULT_DIR = "D:\\backup\\files";
 export const DEFAULT_TIME = "02:00";

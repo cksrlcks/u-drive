@@ -1,5 +1,5 @@
 import type { BackupProgress, BackupResult } from "../type";
-import { isStale, localDate } from "./schedule";
+import { hhmm, isStale, localDate } from "./schedule";
 
 interface TrayState {
   running: boolean;
@@ -8,7 +8,6 @@ interface TrayState {
   lastSuccessAt: number | null;
 }
 
-const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
 /** 트레이 아이콘 툴팁. 무인 PC라 원격으로 들어와 아이콘만 봐도 상태를 알게 한다 */
 export function trayText(s: TrayState, daily: boolean, now: Date): string {

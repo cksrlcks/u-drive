@@ -1,6 +1,6 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { IconBuildingBroadcastTower, IconPlug, IconSettings, IconUserCircle, IconX } from "@tabler/icons-react";
+import { IconBuildingBroadcastTower, IconDatabase, IconPlug, IconSettings, IconUserCircle, IconX } from "@tabler/icons-react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { cn } from "cn";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -14,10 +14,15 @@ import { isTauri, openExternal } from "@/features/shell/platform";
 import { openLogDir } from "@/lib/errorLog";
 import { formatSize } from "@/lib/format";
 import { useSession, useStorage } from "@/storage/StorageContext";
+import { BackupPage } from "@/features/backup/BackupPage";
+import { useBackupAvailable } from "@/features/backup/api/useBackupAvailable";
 import { setPrefs, useAppPrefs, type Theme } from "./appPrefs";
+import { btn, btnOutline } from "./buttonStyles";
+import { Row } from "./SettingsRow";
+import { Section } from "./SettingsSection";
 import { useThumbnailPref } from "./useThumbnailPref";
 
-export type SettingsPage = "account" | "general" | "send" | "claude";
+export type SettingsPage = "account" | "general" | "send" | "claude" | "backup";
 
 interface Props {
   open: boolean;
@@ -27,13 +32,14 @@ interface Props {
 }
 
 type Page = SettingsPage;
-const PAGES: { id: Page; label: string; icon: ComponentType<{ className?: string }>; app?: boolean }[] = [
+const PAGES: { id: Page; label: string; icon: ComponentType<{ className?: string }>; app?: boolean; admin?: boolean }[] = [
   { id: "general", label: "일반", icon: IconSettings },
   { id: "account", label: "내 계정", icon: IconUserCircle },
   { id: "send", label: "바로 보내기", icon: IconBuildingBroadcastTower, app: true },
   { id: "claude", label: "Claude 연결", icon: IconPlug },
+  { id: "backup", label: "백업", icon: IconDatabase, admin: true },
 ];
-const TITLE: Record<Page, string> = { account: "내 계정", general: "일반", send: "바로 보내기", claude: "Claude 연결" };
+const TITLE: Record<Page, string> = { account: "내 계정", general: "일반", send: "바로 보내기", claude: "Claude 연결", backup: "백업" };
 
 /** 설정: 왼쪽 탐색 + 오른쪽 항목 목록. 서버 변경은 로그아웃 후 로그인 화면에서 한다 */
 export function SettingsDialog({ open, page = "general", onClose }: Props) {
@@ -48,12 +54,13 @@ export function SettingsDialog({ open, page = "general", onClose }: Props) {
 
 function Body({ initial }: { initial: Page }) {
   const [page, setPage] = useState<Page>(initial);
+  const admin = useBackupAvailable();
   return (
     <>
       <nav className="flex w-[200px] shrink-0 flex-col border-r border-border bg-surface-header">
         <DialogPrimitive.Title className="px-5 pt-5 text-base font-semibold">설정</DialogPrimitive.Title>
         <div className="flex flex-col gap-0.5 px-3 pt-5">
-          {PAGES.filter((p) => !p.app || isTauri()).map(({ id, label, icon: Icon }) => (
+          {PAGES.filter((p) => (!p.app || isTauri()) && (!p.admin || admin)).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
@@ -77,36 +84,13 @@ function Body({ initial }: { initial: Page }) {
             <span className="sr-only">닫기</span>
           </DialogPrimitive.Close>
         </header>
-        <div className="flex-1 overflow-y-auto px-8 pt-6 pb-8">{page === "account" ? <AccountPage /> : page === "claude" ? <ClaudePage /> : page === "send" ? <SendPage /> : <GeneralPage />}</div>
+        <div className="flex-1 overflow-y-auto px-8 pt-6 pb-8">{page === "account" ? <AccountPage /> : page === "claude" ? <ClaudePage /> : page === "send" ? <SendPage /> : page === "backup" ? <BackupPage /> : <GeneralPage />}</div>
       </div>
     </>
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="mb-7 last:mb-0">
-      <h3 className="mb-1 text-xs text-muted-foreground">{title}</h3>
-      <div className="divide-y divide-border">{children}</div>
-    </section>
-  );
-}
-
-function Row({ title, desc, children }: { title: string; desc?: ReactNode; children?: ReactNode }) {
-  return (
-    <div className="flex min-h-[69px] items-center gap-6 py-3.5">
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="text-base font-semibold">{title}</span>
-        {desc && <span className="text-sm text-muted-foreground">{desc}</span>}
-      </div>
-      {children}
-    </div>
-  );
-}
-
 const Pill = ({ children, className }: { children: ReactNode; className?: string }) => <span className={cn("max-w-[60%] truncate rounded-full bg-muted px-2 py-1 text-xs font-semibold", className)}>{children}</span>;
-const btn = "h-8 shrink-0 rounded-[10px] border bg-card px-3 text-sm outline-none focus-visible:ring-2";
-const btnOutline = cn(btn, "border-border hover:bg-muted focus-visible:ring-primary/40 disabled:pointer-events-none disabled:opacity-50");
 
 /** 몇 개 중 하나 고르기(테마·배율) */
 function Segmented<T extends string | number>({ label, value, options, onChange, disabled }: { label: string; value: T; options: { value: T; label: string }[]; onChange(v: T): void; disabled?: boolean }) {
